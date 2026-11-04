@@ -1,3 +1,26 @@
+# 0.1.1 — installer compatibility update
+
+- Add the current Meta Store Lone Echo I hashes and patch offsets from
+  [the community fix for issue #1](https://github.com/morekitsch/lone-echo-openxr/commit/0c8fc4b).
+  Keep the earlier LE1 definitions and existing LE2 support.
+- Both games now support multiple validated variants per file and multiple
+  verified hashes per patch layout. Unknown builds report their actual SHA-256;
+  original instruction checks and preflight-before-write behavior remain required.
+- Resolve executable, patch DLL and existing runtime DLL filenames without case
+  sensitivity. Reject ambiguous names. Launch uses the actual executable path.
+- Installer-only package: runtime DLLs and bundled Windows Python are unchanged.
+
+Validation: 20 automated tests pass, covering patch layouts with synthetic PE
+fixtures, variant selection, mixed-case install/launch preflight/uninstall for
+both games, and rejecting unsupported files without changing game binaries.
+The current Meta Store binaries and headset gameplay have not been tested locally;
+the issue reporter confirmed installation and startup with the new LE1 definitions.
+The older official 3.162 DLL reported in the issue still needs verified patch offsets.
+
+Existing installations: use the old installer's uninstall command first to restore
+original binaries, then install using the new package. Keep the old installer and
+its state/backups until uninstall completes. Games and saves are preserved.
+
 # 0.1.0
 
 OpenXR compatibility runtime and command-line installer for your own copies

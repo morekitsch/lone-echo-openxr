@@ -8,29 +8,74 @@
     "patches": [
       {
         "file": "LoneEcho.exe",
-        "sha256": "cb8e2325843904332573d50e77099ff8a88025c878cd9d4e565e366655389e85",
-        "edits": [
-          [
-            10833928,
-            "7508",
-            "eb08"
-          ]
+        "variants": [
+          {
+            "name": "Current Meta Store build (issue #1)",
+            "sha256": [
+              "9e1a0335e8f04ab4c45ded770f145a6b38325f9ecb669874bb58051dbc889013"
+            ],
+            "edits": [
+              [
+                9216136,
+                "7508",
+                "eb08"
+              ]
+            ]
+          },
+          {
+            "name": "Original supported build",
+            "sha256": [
+              "cb8e2325843904332573d50e77099ff8a88025c878cd9d4e565e366655389e85"
+            ],
+            "edits": [
+              [
+                10833928,
+                "7508",
+                "eb08"
+              ]
+            ]
+          }
         ]
       },
       {
         "file": "pnsovr.dll",
-        "sha256": "e47367d22a16777e8b525e9f26cf179da8cc2d78285ed6cce5d31c7c058eee76",
-        "edits": [
-          [
-            35249,
-            "742a",
-            "eb2a"
-          ],
-          [
-            34167,
-            "c7842450020000ffffffffe8f9fcffff",
-            "c7842450020000000000004883c8ff90"
-          ]
+        "variants": [
+          {
+            "name": "Current Meta Store build (issue #1)",
+            "sha256": [
+              "f5f9120b7718ef163fd93863deaff7483e590410100ab300515245bdd22a2be1"
+            ],
+            "edits": [
+              [
+                83137,
+                "7440",
+                "eb40"
+              ],
+              [
+                81735,
+                "c7842450020000ffffffffe889000000",
+                "c7842450020000000000004883c8ff90"
+              ]
+            ]
+          },
+          {
+            "name": "Original supported build",
+            "sha256": [
+              "e47367d22a16777e8b525e9f26cf179da8cc2d78285ed6cce5d31c7c058eee76"
+            ],
+            "edits": [
+              [
+                35249,
+                "742a",
+                "eb2a"
+              ],
+              [
+                34167,
+                "c7842450020000ffffffffe8f9fcffff",
+                "c7842450020000000000004883c8ff90"
+              ]
+            ]
+          }
         ]
       }
     ]
@@ -44,29 +89,43 @@
     "patches": [
       {
         "file": "loneecho2.exe",
-        "sha256": "132d973ac5125fb4e37da3fdf94fd022ad2f3aea1af4b5dfef6aa902d175218b",
-        "edits": [
-          [
-            18349313,
-            "85c07511",
-            "9090eb11"
-          ]
+        "variants": [
+          {
+            "name": "Original supported build",
+            "sha256": [
+              "132d973ac5125fb4e37da3fdf94fd022ad2f3aea1af4b5dfef6aa902d175218b"
+            ],
+            "edits": [
+              [
+                18349313,
+                "85c07511",
+                "9090eb11"
+              ]
+            ]
+          }
         ]
       },
       {
         "file": "pnsovr.dll",
-        "sha256": "cabecabc571f0624ed91b2d208309c568b13706ef6e547dc32d16e719ef240bc",
-        "edits": [
-          [
-            626154,
-            "7427",
-            "eb27"
-          ],
-          [
-            624675,
-            "c785c0050000ffffffffe8ae000000",
-            "c785c0050000000000004883c8ff90"
-          ]
+        "variants": [
+          {
+            "name": "Original supported build",
+            "sha256": [
+              "cabecabc571f0624ed91b2d208309c568b13706ef6e547dc32d16e719ef240bc"
+            ],
+            "edits": [
+              [
+                626154,
+                "7427",
+                "eb27"
+              ],
+              [
+                624675,
+                "c785c0050000ffffffffe8ae000000",
+                "c785c0050000000000004883c8ff90"
+              ]
+            ]
+          }
         ]
       }
     ]

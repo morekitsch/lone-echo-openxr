@@ -10,7 +10,7 @@ This package contains compatibility software and empty game folders. It contains
 - 64-bit Windows 10/11, or Linux with a working Vulkan driver and GE-Proton with OpenXR support.
 - Windows: no Python installation needed; `setup.exe` uses the included private runtime. Linux: Python 3.10 or newer. No pip packages are required.
 - A connected headset and a working OpenXR runtime: WiVRn on Linux, or SteamVR/Virtual Desktop VDXR on Windows. SteamVR on Linux can also be selected but is untested.
-- Your own supported game installation. The installer checks the original executable and platform DLL against known SHA-256 hashes. Other builds stop before modification.
+- Your own supported game installation. The installer selects a validated patch variant for each original executable and platform DLL using its SHA-256 hash. Current Meta Store LE1 and previously supported LE1/LE2 definitions are included. Unknown builds stop before modification and report their hash. Filename lookup is case-insensitive on Linux as well as Windows.
 
 Extract this package into its permanent, writable location. Keep its `state` folder: it contains the original binary backups needed to uninstall. Uninstall before moving the package or game folders.
 

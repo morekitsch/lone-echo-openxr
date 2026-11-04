@@ -48,6 +48,16 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def find_case_insensitive(directory, filename):
+    """Resolve the on-disk spelling, rejecting ambiguous Windows filenames."""
+    matches = [p for p in directory.iterdir() if p.name.casefold() == filename.casefold()]
+    if len(matches) > 1:
+        raise ValueError(f'Ambiguous filename {filename} in {directory}: '+', '.join(p.name for p in matches))
+    if not matches or not matches[0].is_file():
+        raise ValueError(f'Missing file: {filename} (searched in {directory}). Copy the complete game folder.')
+    return matches[0]
+
+
 def atomic(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(prefix='.' + path.name, dir=path.parent)
@@ -90,13 +100,26 @@ def rva_offset(data, rva):
 
 
 def patch(data, spec):
-    if digest(data) != spec['sha256']:
-        raise ValueError(f"Unsupported or already modified {spec['file']}. Use the supported unmodified game build.")
+    sha = digest(data)
+    variants = spec.get('variants', [spec])
+    matches = []
+    for variant in variants:
+        hashes = variant['sha256']
+        if sha in ([hashes] if isinstance(hashes, str) else hashes):
+            matches.append(variant)
+    if not matches:
+        raise ValueError(f"Unsupported or already modified {spec['file']}. SHA-256: {sha}. "
+                         'Use an unmodified supported build and the latest installer. '
+                         'For a new build, report this filename and hash; patch offsets must be verified.')
+    if len(matches) != 1:
+        raise ValueError(f"Ambiguous patch definitions for {spec['file']}: {sha}")
     out = bytearray(data)
-    for rva, before, after in spec['edits']:
+    for rva, before, after in matches[0]['edits']:
         before, after = bytes.fromhex(before), bytes.fromhex(after)
         offset = rva_offset(data, rva)
-        if len(before) != len(after) or data[offset:offset+len(before)] != before:
+        if (not before or len(before) != len(after)
+                or rva_offset(data, rva+len(before)-1) != offset+len(before)-1
+                or data[offset:offset+len(before)] != before):
             raise ValueError(f"Unexpected instructions in {spec['file']} at {rva:#x}")
         out[offset:offset+len(before)] = after
     return bytes(out)
@@ -263,7 +286,10 @@ def install(args):
     if not (root/'_data').is_dir():
         raise ValueError(f'Missing game data folder: {root / "_data"}. Copy the complete game installation folder.')
     bindir = root/meta['bin']
-    prepared = [(bindir/spec['file'], patch((bindir/spec['file']).read_bytes(),spec)) for spec in meta['patches']]
+    prepared = []
+    for spec in meta['patches']:
+        target = find_case_insensitive(bindir, spec['file'])
+        prepared.append((target, patch(target.read_bytes(), spec)))
     payload = json.loads((ROOT/'payload/manifest.json').read_text())
     if set(payload) != {'LibOVRRT64_1.dll','LibOVRPlatform64_1.dll','openxr_loader.dll'}:
         raise ValueError('The release payload is incomplete or unexpected')
@@ -271,7 +297,9 @@ def install(args):
         data = (ROOT/'payload'/name).read_bytes()
         if digest(data) != sha:
             raise ValueError(f'Payload checksum failed: {name}')
-        prepared.append((bindir/name,data))
+        matches = [p for p in bindir.iterdir() if p.name.casefold() == name.casefold()]
+        target = find_case_insensitive(bindir, name) if matches else bindir/name
+        prepared.append((target,data))
     runtime = runtime_path(args.runtime)
     proton = proton_path(args.proton) if os.name != 'nt' else None
     state = {'version':1,'game_dir':str(root),'runtime':runtime,'runtime_choice':args.runtime,'proton':proton,'files':[], 'complete':False}
@@ -347,7 +375,7 @@ def launch(args):
         raise ValueError('Installation is incomplete. Uninstall and reinstall.')
     meta = GAMES[game]
     root = Path(state['game_dir'])
-    executable = root/meta['bin']/meta['exe']
+    executable = find_case_insensitive(root/meta['bin'], meta['exe'])
     for entry in state['files']:
         path=Path(entry['path'])
         if path.parent==executable.parent and (not path.is_file() or digest(path.read_bytes())!=entry['installed']):

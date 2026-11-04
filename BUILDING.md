@@ -19,7 +19,21 @@ https://github.com/mstorsjo/llvm-mingw/releases/tag/20260922.
 When starting from a release archive, copy `source/runtime`, `source/tools`, and `source/tests` to a new build workspace. Copy the top-level installer files, `payload`, `icons`, and `licenses` into `installer/` in that workspace. Copy `source/windows_launcher.c` into `installer/` and this document to the workspace root. Create `working/` for downloaded build inputs. No game files are needed to compile or package the runtime.
 
 The game patches are guarded by complete original-file hashes in `installer/games.json`.
-Patch validation against a different game build must be done explicitly; do not remove the hash checks.
+Each file has a `variants` list, with a `sha256` list and its own RVA `edits`.
+Multiple hashes may share a variant only after verifying identical patch sites.
+Different layouts need separate variants. The installer selects each file's variant
+independently and verifies original instructions before writing anything. Unknown
+hashes remain rejected: two-byte branch instructions are not safe search signatures.
+The current LE1 definitions come from [issue #1's fix](https://github.com/morekitsch/lone-echo-openxr/commit/0c8fc4b).
+The earlier LE1 definitions remain available for compatibility; the reported official
+3.162 DLL hash `100275c6073fa04a08b3a2c16a4fcdd794dbb75cae34bc09404457e58d917210`
+is not accepted because its patch sites have not been verified.
+
+To package an installer-only update without rebuilding or including local runtime
+experiments, run `python tools/build_installer_update.py --base dist/lone-echo-openxr-0.1.0.zip`.
+This verifies the base payload and Windows bundle manifests, preserves their binaries
+and runtime sources, and updates only the installer, its documentation and tests.
+The output is `dist/lone-echo-openxr-0.1.1.zip` plus a SHA-256 sidecar.
 
 For timing investigations, `LIBOVR_OPENXR_LOG=buffered` keeps up to 32 MiB of
 recent complete trace records in memory and writes them at `ovr_Shutdown`.
