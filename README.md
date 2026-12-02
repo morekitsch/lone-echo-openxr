@@ -52,6 +52,8 @@ For other setup options and troubleshooting, see the [setup reference](installer
 
 ## Contributors
 
+Steam library artwork is sourced from [SteamGridDB](https://www.steamgriddb.com/) and its contributors. See the [artwork credits](installer/artwork/CREDITS.md) for individual image sources.
+
 - **[morekitsch](https://github.com/morekitsch)** — Project creator and maintainer.
 - **OpenAI Codex** — AI assistance with development, debugging, testing, and documentation.
 

@@ -1,9 +1,9 @@
 # Setup reference
 
 Play your own copies of Lone Echo and Lone Echo II through OpenXR.
-This package contains compatibility software and empty game folders. It contains no game content.
+This package contains compatibility software, library artwork and empty game folders. No game executables or game data are included.
 
-**Validation:** Both games have working gameplay reports on Quest 3 through Linux/WiVRn and Windows/VDXR. LE2's latest runtime has positive visual feedback on both platforms: VDXR supplied working hidden-area masks, while WiVRn correctly used the fallback for empty masks. LE1 previously passed on both platforms but still needs a headset retest with this shared runtime update. SteamVR remains untested. See [release notes](RELEASE_NOTES.md) for test status and known issues.
+**Validation:** Both games have working gameplay reports on Quest 3 through Linux/WiVRn and Windows/VDXR. LE2's latest runtime has positive visual feedback on both platforms: VDXR supplied working hidden-area masks, while WiVRn correctly used the fallback for empty masks. LE1 previously passed on both platforms but still needs a headset retest with this shared runtime update. Launch, native Next Up and repeat launches are confirmed for both games on Linux/SteamVR; Steam Stop is confirmed for both games. Extended gameplay remains untested. See [release notes](RELEASE_NOTES.md) for test status and known issues.
 
 ## Requirements
 
@@ -40,16 +40,16 @@ The installer finds GE-Proton in Steam's `compatibilitytools.d` directory. To sp
 ./setup.sh install le1 --runtime wivrn --proton "/path/to/GE-Proton"
 ```
 
-Each installed game gets an application-menu entry named **Lone Echo I — Direct** or **Lone Echo II — Direct**, with its own numbered icon. Steam entries are labeled **— Steam** so the launch route is clear. The desktop entry has the `X-WiVRn-VR` category, so WiVRn can list it. Icons are installed beside the desktop entries so WiVRn's Flatpak can read them; uninstall removes them. When Steam is installed and closed, a VR shortcut is also added to its local profile. Restart Steam to refresh the list. With multiple Steam profiles, pass `--steam-user ID`. If registration was deferred because Steam was open, close it and run:
+Each installed game gets an application-menu entry named **Lone Echo I — Direct** or **Lone Echo II — Direct**, with its own numbered icon. Steam entries are named **Lone Echo** and **Lone Echo II**, with bundled artwork and the native SteamVR **Next Up** launch screen. The desktop entry has the `X-WiVRn-VR` category, so WiVRn can list it. Icons are installed beside the desktop entries so WiVRn's Flatpak can read them; uninstall removes them. When Steam is installed and closed, a VR shortcut is also added to its local profile. Restart Steam to refresh the list. With multiple Steam profiles, pass `--steam-user ID`. If registration was deferred because Steam was open, close it and run:
 
 ```sh
 ./setup.sh register-steam le1
 ./setup.sh register-steam le2
 ```
 
-Do not enable Steam's “Force the use of a specific Steam Play compatibility tool” for these shortcuts: the launcher runs Proton itself. Each game has a separate prefix under `userdata/<game>/proton`.
+In Steam shortcut properties, select **Compatibility → Default**: the launcher runs the configured Proton itself. In older Steam versions, leave “Force the use of a specific Steam Play compatibility tool” unchecked. Each game has a separate prefix under `userdata/<game>/proton`.
 
-Flatpak Steam may need host access to this package, Python, and the selected Proton installation to run the shortcut. The native desktop/WiVRn entry launches outside Steam's sandbox. No Flatpak permissions are changed by this installer.
+Steam registration requires distribution-packaged Steam on Linux; Flatpak Steam is unsupported. Desktop/WiVRn entries work independently.
 
 ## Windows setup
 
@@ -101,6 +101,23 @@ On Windows, replace `python echo_setup.py` with `.\setup.exe` in these commands.
 
 Runtime choices are `auto`, `wivrn`, `steamvr`, `vdxr`, or an absolute runtime JSON path. Named runtimes must already be installed. A specific choice sets `XR_RUNTIME_JSON` for that game's process only. `auto` follows the OpenXR loader's normal runtime selection, including an inherited override. The installer does not modify the system OpenXR registry or Linux runtime symlink.
 
+## Steam artwork and native launch
+
+Steam registration automatically installs the bundled portrait and landscape
+covers, hero background and logo. No network connection, account or API key is
+needed. If copying fails, close Steam and retry with `./setup.sh steam-artwork le1`
+(or `le2`). Artwork fills empty slots only and is left in Steam’s artwork folder
+after uninstall. Sources are listed in
+[artwork/CREDITS.md](artwork/CREDITS.md).
+
+Before launching from Steam, start SteamVR, connect the headset and select SteamVR
+as the active OpenXR runtime. Steam launches use SteamVR; desktop/WiVRn launches
+use the configured runtime. The launch uses a temporary SteamVR manifest; no
+permanent SteamVR registration or separate cleanup command is needed. SteamVR
+preserves per-game controller bindings across launches and controls the native
+screen's appearance and duration. Launch, Next Up and relaunch without restarting
+SteamVR are confirmed locally for both games; Steam Stop is confirmed for both games.
+
 ## Uninstall and cleanup
 
 Exit the game. Close Steam if a Steam shortcut was registered, then run:
@@ -115,7 +132,7 @@ Windows users can select Uninstall in the `setup.exe` menu, or run
 
 Uninstall restores original patched binaries and replaced files, removes generated compatibility DLLs and shortcuts, and removes the install record and backups after successful restoration. Steam entries added by other software are preserved. Files edited after installation are retained with their backups for manual review; the command reports their paths instead of overwriting them.
 
-**Games and saves are preserved.** Linux saves may live inside `userdata/<game>/proton`; keep this directory if you want your progress. Logs are in `userdata/<game>/logs`. After uninstalling all games, you may remove the package folder after copying out any games and saves you want to retain. Windows saves remain in the game's normal user save location.
+**Games and saves are preserved.** Saves may live in the game folder’s `_local/saves` directory or, on Linux, inside `userdata/<game>/proton`; keep both the game folder and prefix to preserve your progress. Logs are in `userdata/<game>/logs`. After uninstalling all games, you may remove the package folder after copying out any games and saves you want to retain. Windows saves remain in the game's normal user save location.
 
 ## Diagnostics and known limits
 

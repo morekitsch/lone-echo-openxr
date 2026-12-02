@@ -1,3 +1,13 @@
+# Unreleased — Steam artwork and native launch
+
+- Bundle portrait, landscape, hero and logo artwork for both games; no network connection or API key needed.
+- Automatically configure native SteamVR **Next Up** launches on Linux with stable per-game identities.
+- Fill missing artwork slots without replacing existing images or tracking artwork backups.
+
+Requires distribution-packaged Steam, an OpenXR-capable Proton and SteamVR as the
+active OpenXR runtime. Both games’ launch, Next Up and relaunch without restarting
+SteamVR are confirmed locally; Steam Stop is also confirmed for both games.
+
 # 0.1.1 — installer compatibility update
 
 - Add the current Meta Store Lone Echo I hashes and patch offsets from

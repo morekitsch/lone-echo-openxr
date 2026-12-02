@@ -11,6 +11,7 @@ import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--archive',type=Path,default=ROOT/'dist/lone-echo-openxr-0.1.0.zip')
 for game in ('le1','le2'):
     parser.add_argument(f'--{game}-source',type=Path,help='Original game folder containing _data and bin')
 options=parser.parse_args()
@@ -32,16 +33,21 @@ def source_folder(game, meta):
 
 with tempfile.TemporaryDirectory(prefix='echo-release-test-') as td:
     temp=Path(td)
-    with zipfile.ZipFile(ROOT/'dist/lone-echo-openxr-0.1.0.zip') as z:z.extractall(temp)
-    package=temp/'lone-echo-openxr-0.1.0'
+    with zipfile.ZipFile(options.archive) as z:
+        roots={name.split('/')[0] for name in z.namelist()}
+        if len(roots)!=1 or any(Path(name).is_absolute() or '..' in Path(name).parts or '\\' in name for name in z.namelist()):
+            raise ValueError('Expected one safe release root')
+        z.extractall(temp)
+    package=temp/roots.pop()
     sys.path.insert(0,str(package))
     spec=importlib.util.spec_from_file_location('extracted_setup',package/'echo_setup.py')
-    setup=importlib.util.module_from_spec(spec);spec.loader.exec_module(setup)
+    setup=importlib.util.module_from_spec(spec);sys.modules[spec.name]=setup;spec.loader.exec_module(setup)
     import steam_shortcuts as steam
     fake_steam=temp/'Steam';config=fake_steam/'userdata/123/config';config.mkdir(parents=True)
     prior,identity=steam.add(b'','Other game','"/other"','"/"','')
     (config/'shortcuts.vdf').write_bytes(prior)
     setup.steam_root=lambda:fake_steam
+    steam.check_closed=lambda:None  # Every profile/file in this verifier is isolated.
     proton=fake_steam/'compatibilitytools.d/GE-Proton';proton.mkdir(parents=True)
     (proton/'proton').write_text('# test fixture; never executed\n')
     os.environ['XDG_DATA_HOME']=str(temp/'xdg')
@@ -63,12 +69,24 @@ with tempfile.TemporaryDirectory(prefix='echo-release-test-') as td:
         setup.install(args)
         state=setup.load(game)
         assert Path(state['game_dir'])==root
-        assert len(state['files'])==7 and state['complete'] and state.get('steam')
+        assert state['complete'] and state.get('steam') and state['steam']['native']
+        assert not state.get('steamvr_manifest')
         shortcut=temp/'xdg/applications'/f'lone-echo-openxr-{game}.desktop'
         assert 'X-WiVRn-VR;' in shortcut.read_text()
         icon=shortcut.with_suffix('.png')
         assert icon.read_bytes()==(package/'icons'/f'{game}.png').read_bytes()
         assert f'Icon={icon}\n' in shortcut.read_text()
+        appid=state['steam']['identity']['appid']
+        grid=config/'grid'
+        artwork={grid/f'{appid}{suffix}.png' for suffix in ('p','','_hero','_logo')}
+        wrapper=Path(state['steam']['identity']['exe'].strip('"'))
+        assert '--steamvr' in wrapper.read_text()
+        expected={bindir/name for name in original} | {bindir/name for name in
+                  ('LibOVRRT64_1.dll','LibOVRPlatform64_1.dll','openxr_loader.dll')}
+        expected |= {shortcut,icon,wrapper}
+        assert {Path(entry['path']) for entry in state['files']} == expected
+        for suffix,name in (('p','portrait'), ('','landscape'), ('_hero','hero'), ('_logo','logo')):
+            assert (grid/f'{appid}{suffix}.png').read_bytes()==(package/'artwork'/game/f'{name}.png').read_bytes()
         entries=steam.shortcut_list((config/'shortcuts.vdf').read_bytes())[1]
         assert any(steam.field(item,'icon')==str(icon) for _,_,item in entries)
         args.check=True;args.diagnostics=False;args.timeout=None;setup.launch(args)
@@ -82,10 +100,11 @@ with tempfile.TemporaryDirectory(prefix='echo-release-test-') as td:
         assert not (bindir/'openxr_loader.dll').exists()
         assert not shortcut.exists()
         assert not icon.exists()
+        assert not wrapper.exists() and all(path.is_file() for path in artwork)
         assert (root/'save.dat').read_bytes()==b'player progress'
         titles=[steam.field(item,'AppName') for _,_,item in steam.shortcut_list((config/'shortcuts.vdf').read_bytes())[1]]
         assert 'Other game' in titles and later_title in titles
-        assert meta['name']+' — Steam' not in titles
+        assert ('Lone Echo' if game=='le1' else 'Lone Echo II') not in titles
         for name,data in original.items():assert (source/meta['bin']/name).read_bytes()==data
         results.append({'game':game,'source':str(source),'layout':layout,'install':'pass','uninstall':'pass','originals_restored':True,'saves_preserved':True,'unrelated_steam_shortcuts_preserved':True})
     (ROOT/'reports').mkdir(exist_ok=True)
