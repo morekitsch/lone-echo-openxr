@@ -16,7 +16,15 @@ https://github.com/mstorsjo/llvm-mingw/releases/tag/20260922.
 7. Download [CPython 3.13.16 for embedding, Windows x64](https://www.python.org/ftp/python/3.13.16/python-3.13.16-embed-amd64.zip) to `working/`. SHA-256: `97dae5274cc54867065e8d5a3226e48c35017ed332a0fdb0e27d5b5821961297`. Run `python tools/build_windows_installer.py`; it verifies the download and compiles `setup.exe` with LLVM-MinGW. The private Python directory keeps isolated imports and includes its license.
 8. Run `python tools/build_release.py`. The builder verifies the three game DLLs and every Windows installer/runtime file against their manifests. It packages only allowlisted files and never walks the game directories.
 
-When starting from a release archive, copy `source/runtime`, `source/tools`, and `source/tests` to a new build workspace. Copy the top-level installer files, `payload`, `icons`, and `licenses` into `installer/` in that workspace. Copy `source/windows_launcher.c` into `installer/` and this document to the workspace root. Create `working/` for downloaded build inputs. No game files are needed to compile or package the runtime.
+When starting from a release archive, copy `source/runtime`, `source/tools`, and `source/tests` to a new build workspace. Copy the top-level installer files, `payload`, `icons`, `artwork`, and `licenses` into `installer/` in that workspace. Copy `source/windows_launcher.c` into `installer/` and this document to the workspace root. Create `working/` for downloaded build inputs. No game files are needed to compile or package the runtime.
+
+Installer tests use isolated Steam profiles and fake game processes. Linux tests
+exercise real socket IPC, transfer of the existing game lock, parent/worker death,
+timeout cleanup, stable app identity, temporary manifest refresh, scripts without
+execute permission, recoverable writes and the ctypes OpenVR ABI with a small C
+fixture. A named-socket launch test skips explicitly when the sandbox blocks Unix
+socket creation. Tests install artwork from bundled files without connecting to
+SteamVR. Live SteamVR results are recorded in the release notes.
 
 The game patches are guarded by complete original-file hashes in `installer/games.json`.
 Each file has a `variants` list, with a `sha256` list and its own RVA `edits`.
@@ -61,7 +69,7 @@ state transitions and pixel readback without a headset.
 
 Optional package checks with supported game binaries under `originals/`:
 `python tools/verify_release.py` checks Linux install/uninstall in default and
-custom folders. `python tools/verify_windows_installer.py` runs `setup.exe`
+custom folders. Use `--archive PATH` to select an installer-update ZIP. `python tools/verify_windows_installer.py` runs `setup.exe`
 under Wine with a dedicated prefix, including spaces/Unicode in paths and
 invalid system Python environment settings. Its game fixtures disable shortcut
 creation. The user separately confirmed the Windows installer and LE1/VDXR work; this automated check does not validate PowerShell shortcuts or headset output.

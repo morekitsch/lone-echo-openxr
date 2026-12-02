@@ -7,17 +7,25 @@ from pathlib import Path, PurePosixPath
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+INSTALLER = ROOT/'installer' if (ROOT/'installer').is_dir() else ROOT.parent
 VERSION = '0.1.1'
 
 
 def build(base, out):
-    replacements = {name: ROOT/'installer'/name for name in
-                    ('echo_setup.py', 'games.json', 'SETUP.md', 'RELEASE_NOTES.md')}
+    replacements = {name: INSTALLER/name for name in
+                    ('echo_setup.py', 'steamvr.py', 'games.json', 'LICENSE.txt', 'README.md', 'SETUP.md', 'RELEASE_NOTES.md')}
     replacements.update({
         'source/tests/test_installer.py': ROOT/'tests/test_installer.py',
+        'source/tests/test_steam_features.py': ROOT/'tests/test_steam_features.py',
+        'source/tools/build_release.py': ROOT/'tools/build_release.py',
+        'source/tools/verify_release.py': ROOT/'tools/verify_release.py',
         'source/BUILDING.md': ROOT/'BUILDING.md',
         'source/tools/build_installer_update.py': Path(__file__).resolve(),
     })
+    for game in ('le1', 'le2'):
+        for name in ('portrait.png', 'landscape.png', 'hero.png', 'logo.png'):
+            replacements[f'artwork/{game}/{name}'] = INSTALLER/'artwork'/game/name
+    replacements['artwork/CREDITS.md'] = INSTALLER/'artwork/CREDITS.md'
     with zipfile.ZipFile(base) as source:
         names = source.namelist()
         prefixes = {name.split('/')[0] for name in names}

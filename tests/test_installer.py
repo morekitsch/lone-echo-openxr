@@ -7,7 +7,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'installer'))
+SOURCE = Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(SOURCE/'installer' if (SOURCE/'installer').is_dir() else SOURCE.parent))
 import echo_setup as setup
 import steam_shortcuts as steam
 

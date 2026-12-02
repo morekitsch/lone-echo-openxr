@@ -41,7 +41,7 @@ llvm=Path(os.environ.get('LLVM_MINGW_DIR',ROOT/'working/llvm-mingw-20260922-ucrt
 shutil.copyfile(llvm/'LICENSE.TXT',LICENSES/'LLVM-MinGW-LICENSE.txt')
 
 entries={}
-for name in ['echo_setup.py','steam_shortcuts.py','games.json','setup.sh','setup.cmd','README.md','SETUP.md','RELEASE_NOTES.md','LICENSE.txt']:
+for name in ['echo_setup.py','steam_shortcuts.py','steamvr.py','games.json','setup.sh','setup.cmd','README.md','SETUP.md','RELEASE_NOTES.md','LICENSE.txt']:
     entries[name]=INSTALLER/name
 manifest=json.loads((INSTALLER/'payload/manifest.json').read_text())
 assert set(manifest)=={'LibOVRRT64_1.dll','LibOVRPlatform64_1.dll','openxr_loader.dll'}
@@ -57,6 +57,10 @@ for name,sha in windows['files'].items():
     assert hashlib.sha256(path.read_bytes()).hexdigest()==sha
     entries[name]=path
 entries['windows-bundle.json']=INSTALLER/'windows-bundle.json'
+for game in ('le1', 'le2'):
+    for name in ('portrait.png', 'landscape.png', 'hero.png', 'logo.png'):
+        entries[f'artwork/{game}/{name}']=INSTALLER/'artwork'/game/name
+entries['artwork/CREDITS.md']=INSTALLER/'artwork/CREDITS.md'
 for path in (INSTALLER/'icons').iterdir():
     if path.suffix in ('.svg','.png','.ico'):
         entries['icons/'+path.name]=path
@@ -67,11 +71,12 @@ for name in ['Cargo.toml','Cargo.lock','UPSTREAM.md','VISIBILITY_MASKS.md','LICE
 for folder in ['src','tests']:
     for path in (ROOT/'runtime'/folder).glob('*.rs'):
         entries['source/runtime/'+folder+'/'+path.name]=path
-for name in ['build_runtime.sh','assemble_payload.py','build_release.py','build_windows_installer.py','verify_release.py','verify_windows_installer.py','probe_openxr_extensions.c']:
+for name in ['build_runtime.sh','assemble_payload.py','build_release.py','build_installer_update.py','build_windows_installer.py','verify_release.py','verify_windows_installer.py','probe_openxr_extensions.c']:
     entries['source/tools/'+name]=ROOT/'tools'/name
 entries['source/BUILDING.md']=ROOT/'BUILDING.md'
 entries['source/windows_launcher.c']=INSTALLER/'windows_launcher.c'
-entries['source/tests/test_installer.py']=ROOT/'tests/test_installer.py'
+for name in ('test_installer.py', 'test_steam_features.py'):
+    entries['source/tests/'+name]=ROOT/'tests'/name
 
 out=ROOT/'dist';out.mkdir(exist_ok=True)
 archive=out/'lone-echo-openxr-0.1.0.zip'

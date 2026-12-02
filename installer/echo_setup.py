@@ -13,6 +13,8 @@ import subprocess
 import sys
 import tempfile
 
+import steamvr
+
 ROOT = Path(__file__).resolve().parent
 GAMES = json.loads((ROOT / 'games.json').read_text())
 STATE = ROOT / 'state'
@@ -36,12 +38,11 @@ def operation_lock(game):
         except OSError:
             raise ValueError('This game is running or another installer operation is active.') from None
         try:
-            yield
+            yield stream
         finally:
+            # On Linux, close only: a SteamVR worker may still hold the same flock.
             if os.name=='nt':
                 stream.seek(0);msvcrt.locking(stream.fileno(),msvcrt.LK_UNLCK,1)
-            else:
-                fcntl.flock(stream,fcntl.LOCK_UN)
 
 
 def digest(data):
@@ -130,7 +131,7 @@ def put(game, state, path, data):
     if path.is_symlink():
         raise ValueError(f'Refusing to replace a symlink: {path}')
     old = path.read_bytes() if path.exists() else None
-    entry = {'path': str(path), 'installed': digest(data), 'original': digest(old) if old is not None else None}
+    entry = {'path': str(path), 'installed': digest(data), 'original': digest(old) if old is not None else None, 'pending': True}
     if old is not None:
         backup = STATE / game / 'backups' / str(len(state['files']))
         atomic(backup, old)
@@ -138,6 +139,8 @@ def put(game, state, path, data):
     state['files'].append(entry)
     save(game, state)  # Record recovery information before replacing a file.
     atomic(path, data)
+    del entry['pending']
+    save(game, state)
 
 
 def steam_root():
@@ -248,33 +251,103 @@ def shortcuts(game, state):
         put(game,state,data_home/'applications'/f'lone-echo-openxr-{game}.desktop',content.encode())
 
 
+def check_managed(state, path):
+    if path.is_symlink():
+        raise ValueError(f'Refusing to replace a symlink: {path}')
+    current = path.read_bytes() if path.exists() else None
+    record = next((e for e in reversed(state['files']) if e['path'] == str(path.absolute())), None)
+    if record and current is not None:
+        allowed = (record['installed'], record['original']) if record.get('pending') else (record['installed'],)
+        if digest(current) not in allowed:
+            raise ValueError(f'Installed file changed; preserved it: {path}')
+    return current, record
+
+
+def managed_file(game, state, path, data, executable=False):
+    current, record = check_managed(state, path)
+    if record and record.get('pending') and digest(data) == record['installed']:
+        if current != data:
+            atomic(path, data)
+        del record['pending']
+        save(game, state)
+    elif current != data or (record and record.get('pending')):
+        put(game, state, path, data)
+    if executable:
+        path.chmod(path.stat().st_mode | 0o100)
+
+
+def steam_artwork(game, state):
+    import steam_shortcuts
+    steam_shortcuts.check_closed()
+    entry = state.get('steam')
+    if not entry:
+        raise ValueError('Register the Steam shortcut first.')
+    grid = Path(entry['path']).parent/'grid'
+    appid = entry['identity']['appid']
+    for suffix, name in (('p', 'portrait'), ('', 'landscape'), ('_hero', 'hero'), ('_logo', 'logo')):
+        path = grid/f'{appid}{suffix}.png'
+        if any(p.exists() or p.is_symlink() for p in
+               (path.with_suffix(ext) for ext in ('.png', '.jpg', '.jpeg', '.webp'))):
+            continue
+        atomic(path, (ROOT/'artwork'/game/f'{name}.png').read_bytes())
+    print('Steam artwork ready. Restart Steam to refresh the library.')
+
+
 def register_steam(game, state, user=None):
     import steam_shortcuts as steam_vdf
     steam_vdf.check_closed()
-    if state.get('steam'):
-        print('Steam shortcut is already registered.')
-        return
+    previous = state.get('steam')
+    if previous and not previous.get('native') and os.name != 'nt':
+        raise ValueError('Use the old installer to uninstall before updating; game files and saves are preserved.')
     steam = steam_root()
     if not steam:
         raise ValueError('Steam was not found. Desktop and WiVRn launch entries are available independently.')
+    if os.name != 'nt' and '.var/app/com.valvesoftware.Steam' in str(steam):
+        raise ValueError('Native launch integration requires distribution-packaged Steam on Linux.')
     profiles = [p for p in (steam/'userdata').glob('*') if p.name.isdigit() and p.name!='0' and (p/'config').is_dir()]
+    user = user or (Path(previous['path']).parents[1].name if previous else None)
     if user:
         profiles = [p for p in profiles if p.name==user]
     if len(profiles)!=1:
         raise ValueError('Select a Steam user with --steam-user ID. Available: '+', '.join(p.name for p in profiles))
-    path=profiles[0]/'config/shortcuts.vdf'
-    old=path.read_bytes() if path.exists() else b''
+    path = profiles[0]/'config/shortcuts.vdf'
+    if previous and previous['path'] != str(path):
+        raise ValueError('The registered shortcut belongs to another Steam user.')
+    old = path.read_bytes() if path.exists() else b''
+    present = previous and any(steam_vdf.field(item, 'appid') == struct.pack('<I', previous['identity']['appid'])
+                              for _, _, item in steam_vdf.shortcut_list(old)[1])
+    if present:
+        steam_vdf.remove(old, previous['identity'])  # Validate ownership without rewriting user fields.
+    python = sys.executable
+    if not python or not Path(python).is_absolute():
+        raise ValueError('Register from a terminal using an absolute Python interpreter path.')
     import shlex
-    exe='"'+sys.executable+'"'
-    options=shlex.join([str(ROOT/'echo_setup.py'),'launch',game])
-    icon = steam_or_desktop_icon(game, state)
-    data,identity=steam_vdf.add(old,GAMES[game]['name']+' — Steam',exe,'"'+str(ROOT)+'"',options,icon=str(icon))
-    backup=STATE/game/'steam-shortcuts.original.vdf'
-    atomic(backup,old)
-    state['steam']={'path':str(path),'identity':identity,'backup':str(backup),'existed':path.exists()}
-    save(game,state)
-    atomic(path,data)
-    print('Registered Steam VR shortcut. Restart Steam to refresh the VR library.')
+    exe = '"'+python+'"'
+    options = shlex.join([str(ROOT/'echo_setup.py'), 'launch', game])
+    if os.name != 'nt':
+        launcher = STATE/game/'steam-launch.sh'
+        if previous:
+            previous['python'] = python
+        managed_file(game, state, launcher,
+                     steamvr.host_launcher(python, [ROOT/'echo_setup.py', 'launch', game, '--steamvr']), executable=True)
+        exe, options = '"'+str(launcher)+'"', ''
+    if not present:
+        icon = steam_or_desktop_icon(game, state)
+        data, identity = steam_vdf.add(old, steamvr.TITLES[game], exe, '"'+str(ROOT)+'"', options, icon=str(icon))
+        backup = STATE/game/'steam-shortcuts.original.vdf'
+        if not previous:
+            atomic(backup, old)
+        state['steam'] = previous or dict(path=str(path), backup=str(backup), existed=path.exists())
+        state['steam'].update(identity=identity, native=os.name!='nt', python=python)
+        save(game, state)  # A retry checks the actual VDF, so either side of this write is recoverable.
+        atomic(path, data)
+    else:
+        save(game, state)
+    print('Steam VR shortcut registered. Restart Steam to refresh the library.')
+    try:
+        steam_artwork(game, state)
+    except (OSError, ValueError) as error:
+        print(f'Steam artwork pending: {error} Retry with steam-artwork {game}.')
 
 
 def install(args):
@@ -364,11 +437,14 @@ def uninstall(args):
         state['complete'] = False
         save(game,state)
         raise ValueError('Some installed files changed after installation. Their backups and uninstall record were retained for manual review.')
+    state['files'] = []
+    state['complete'] = False
+    save(game, state)
     shutil.rmtree(STATE/game)
     print(f'Uninstalled {GAMES[game]["name"]} compatibility files and shortcuts. Game files, saves, and Proton prefix preserved.')
 
 
-def launch(args):
+def launch(args, lock=None):
     game = args.game
     state = load(game)
     if not state['complete']:
@@ -380,9 +456,12 @@ def launch(args):
         path=Path(entry['path'])
         if path.parent==executable.parent and (not path.is_file() or digest(path.read_bytes())!=entry['installed']):
             raise ValueError(f'Installed file changed or is missing: {path}')
-    env = os.environ.copy()
+    native = getattr(args, 'steamvr', False)
+    if native and (os.name=='nt' or not state.get('steam', {}).get('native')):
+        raise ValueError('Register the native Linux Steam shortcut first.')
+    env = {}
     env['LONE_ECHO_RENDERER'] = meta['renderer']
-    if state['runtime']:
+    if state['runtime'] and not native:
         if not Path(state['runtime']).is_file():
             raise ValueError('The selected OpenXR runtime was moved or removed. Reconfigure with the runtime command.')
         env['XR_RUNTIME_JSON'] = state['runtime']
@@ -396,26 +475,45 @@ def launch(args):
         prefix = ROOT/'userdata'/game/'proton'
         prefix.mkdir(parents=True,exist_ok=True)
         env.update(STEAM_COMPAT_CLIENT_INSTALL_PATH=str(steam_root() or Path.home()/'.local/share/Steam'), STEAM_COMPAT_DATA_PATH=str(prefix), STEAM_COMPAT_INSTALL_PATH=str(root), STEAM_COMPAT_APP_ID='0',SteamAppId='0',SteamGameId='0', UMU_ID='umu-default', DXVK_NO_VR='1', VR_PATHREG_OVERRIDE=os.devnull, WINEDLLOVERRIDES='libovrrt64_1,libovrplatform64_1,openxr_loader=n', PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES='1')
-        env.pop('VR_OVERRIDE',None)
+        if native:
+            env.update({key: None for key in ('VR_OVERRIDE', 'XR_RUNTIME_JSON', 'VR_PATHREG_OVERRIDE', 'DXVK_NO_VR')})
+            appid = state['steam']['identity']['appid']
+            env.update(SteamAppId=str(appid), STEAM_COMPAT_APP_ID=str(appid), SteamGameId=str((appid << 32) | 0x02000000))
         command = [str(proton/'proton'),'run',str(executable)]
     if args.check:
-        print(json.dumps({'command':command,'runtime':state['runtime'] or 'system default','renderer':meta['renderer']},indent=2))
+        print(json.dumps({'command':command,'runtime':'SteamVR (host default)' if native else state['runtime'] or 'system default','renderer':meta['renderer']},indent=2))
         return
     logdir = ROOT/'userdata'/game/'logs'
     logdir.mkdir(parents=True,exist_ok=True)
-    with (logdir/'launch.log').open('wb') as log:
-        process = subprocess.Popen(command,cwd=root,env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=os.name!='nt')
+    if native:
+        if lock is None:
+            raise ValueError('Native launch requires the installer game lock.')
+        request = dict(command=command, env=env, cwd=str(root), log=str(logdir/'launch.log'),
+                       python=state['steam']['python'], proton=str(proton), prefix=str(prefix), timeout=args.timeout)
         try:
-            code = process.wait(timeout=args.timeout)
-        except (subprocess.TimeoutExpired,KeyboardInterrupt):
-            if os.name != 'nt':
-                subprocess.run([str(proton/'files/bin/wineserver'),'-k'],env=env|{'WINEPREFIX':str(prefix/'pfx')},stdout=log,stderr=log,timeout=10)
-                if process.poll() is None:
-                    os.killpg(process.pid,signal.SIGTERM)
-            else:
-                process.terminate()
-            process.wait(timeout=15)
-            code = 124
+            code = steamvr.launch(ROOT, game, state['steam'], runtime_path('steamvr'), request, lock)
+        except KeyboardInterrupt:
+            code = 130
+    else:
+        env = os.environ | env
+        if os.name != 'nt':
+            env.pop('VR_OVERRIDE', None)
+        with (logdir/'launch.log').open('wb') as log:
+            process = subprocess.Popen(command,cwd=root,env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=os.name!='nt')
+            try:
+                code = process.wait(timeout=args.timeout)
+            except (subprocess.TimeoutExpired,KeyboardInterrupt):
+                if os.name != 'nt':
+                    steamvr.stop(dict(proton=str(proton), prefix=str(prefix)), process.pid, log, env)
+                    process.wait(timeout=5)
+                else:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=5)
+                code = 124
     print(f'Exit: {code}; log: {logdir/"launch.log"}')
     return code
 
@@ -452,12 +550,16 @@ def interactive_menu():
         return 130
 
 
+def interrupt_launch(signum, frame):
+    raise KeyboardInterrupt
+
+
 def main(argv=None):
     argv=sys.argv[1:] if argv is None else argv
     if not argv: return interactive_menu()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command',required=True)
-    for name in ('install','launch','uninstall','runtime','status','register-steam'):
+    for name in ('install','launch','uninstall','runtime','status','register-steam','steam-artwork'):
         p=commands.add_parser(name)
         p.add_argument('game',choices=GAMES)
         if name in ('install','register-steam'):
@@ -468,6 +570,7 @@ def main(argv=None):
             p.add_argument('--proton')
             p.add_argument('--no-shortcuts',action='store_true',help=argparse.SUPPRESS)
         elif name=='launch':
+            p.add_argument('--steamvr',action='store_true',help=argparse.SUPPRESS)
             p.add_argument('--check',action='store_true')
             p.add_argument('--diagnostics',action='store_true')
             p.add_argument('--timeout',type=float)
@@ -476,19 +579,24 @@ def main(argv=None):
     args=parser.parse_args(argv)
     if args.command=='launch' and args.timeout is not None and args.timeout<=0:
         parser.error('--timeout must be positive')
+    previous = signal.signal(signal.SIGTERM, interrupt_launch) if args.command=='launch' and args.steamvr else None
     try:
-        with operation_lock(args.game):
-            return dispatch(args)
+        with operation_lock(args.game) as lock:
+            return dispatch(args, lock)
     except (OSError,ValueError,KeyError,struct.error,subprocess.SubprocessError) as e:
         parser.exit(1,f'Stopped: {e}\n')
+    finally:
+        if previous is not None:
+            signal.signal(signal.SIGTERM, previous)
 
 
-def dispatch(args):
+def dispatch(args, lock=None):
     if args.command=='install':return install(args)
     if args.command=='uninstall':return uninstall(args)
-    if args.command=='launch':return launch(args)
+    if args.command=='launch':return launch(args, lock)
     state=load(args.game)
     if args.command=='register-steam':return register_steam(args.game,state,args.steam_user)
+    if args.command=='steam-artwork':return steam_artwork(args.game,state)
     if args.command=='runtime':
         state['runtime']=runtime_path(args.runtime)
         state['runtime_choice']=args.runtime
